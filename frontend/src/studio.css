@@ -1,0 +1,522 @@
+/* Студия сохраняет материал и коэффициент размытия основной темы. */
+dialog.studioWindow {
+  width: min(1090px, 96vw);
+  max-height: 94dvh;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 75% 65% at 0% 0%, #795bca26, transparent),
+    radial-gradient(ellipse 60% 70% at 98% 90%, #3454b323, transparent),
+    var(--sheen), #0c0c1ae8;
+}
+.studioBody {
+  padding: clamp(15px, 2.1vw, 26px);
+  gap: 17px;
+  max-height: 93dvh;
+}
+.studioBody .heading {
+  gap: 11px;
+  flex-shrink: 0;
+}
+.studioBody .heading h2 {
+  font-size: 22px;
+  font-weight: 750;
+}
+.labIcon {
+  display: grid;
+  place-items: center;
+  width: 37px;
+  height: 37px;
+  border-radius: 14px;
+  color: #e3ddff;
+  background: linear-gradient(130deg, #b897ff56, #6c72e525);
+  box-shadow:
+    var(--rim),
+    0 6px 20px #21154a66;
+}
+.labIcon svg {
+  width: 21px;
+}
+.labTabs {
+  display: flex;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 17px;
+  background: #06061570;
+  box-shadow: var(--rim);
+  flex: none;
+}
+.labTabs button,
+.dialogBody .labTabs button:not(.chosen) {
+  color: #b4b1c9;
+  background: none;
+  box-shadow: none;
+  padding: 10px 8px;
+  flex: 1;
+  white-space: nowrap;
+  border-radius: 12px;
+}
+.labTabs button.chosen {
+  color: #f3ecff;
+  box-shadow:
+    var(--rim),
+    0 4px 14px #0004;
+  background: linear-gradient(115deg, #c1a8ff35, #747afd28);
+}
+.labTabs button.chosen svg,
+.studioForm .row svg,
+.monitor > .row > svg,
+.callHint svg {
+  color: var(--lilac);
+}
+.labTabs button:hover:not(:disabled) {
+  background: #fff1;
+  color: #fff;
+}
+.studioLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.58fr) minmax(292px, 1fr);
+  gap: 22px;
+  min-height: 0;
+  align-items: start;
+}
+.studioForm,
+.monitor {
+  min-width: 0;
+  max-height: calc(93dvh - 180px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  gap: 13px;
+}
+.studioForm {
+  padding: 2px 6px 15px 3px;
+}
+.studioForm h3 {
+  font-size: 17px;
+  letter-spacing: -0.02em;
+}
+.studioForm .tabs {
+  gap: 5px;
+}
+.studioForm .tabs button {
+  font-size: 12px;
+  padding: 7px 9px;
+}
+.studioForm .fileButton {
+  position: relative;
+}
+.studioForm .fileButton input[type="file"] {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.studioForm .fileButton:focus-within,
+.studioBody .toggle input:focus-visible {
+  outline: 2px solid var(--lilac);
+  outline-offset: 1px;
+}
+.studioForm .fileButton:has(:disabled) {
+  opacity: 0.6;
+}
+.reviewNotice {
+  justify-content: space-between;
+  margin-bottom: 8px;
+  padding: 8px 11px;
+  background: #312847;
+  border-radius: 12px;
+}
+.studioBody .reviewNotice small {
+  flex: 1 1 12em;
+  color: #e6d9ff;
+}
+.studioBody .pendingEdits {
+  color: #fedba7;
+}
+.studioForm .saveCopy {
+  scroll-margin-block-end: 100px;
+}
+.studioBody select {
+  text-overflow: ellipsis;
+}
+.studioBody select option {
+  background: #1b1929;
+  color: var(--fg);
+}
+.studioBody select[multiple] {
+  min-height: 145px;
+}
+.studioBody a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #d0bcff;
+  text-decoration: none;
+  font-size: 12px;
+}
+.studioBody a:hover {
+  color: white;
+}
+.studioBody a svg,
+.callHint svg,
+.monitor > .row svg,
+.studioForm .row svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.studioBody label {
+  font-size: 12px;
+  font-weight: 530;
+  gap: 6px;
+}
+.studioBody input:not([type="checkbox"]),
+.studioBody textarea,
+.studioBody select {
+  font-weight: 420;
+}
+.studioBody .lessonPrompt {
+  min-height: 118px;
+  line-height: 1.55;
+}
+.studioBody small,
+.labTools small {
+  color: #b3b0c9;
+  overflow-wrap: anywhere;
+}
+.studioBody .error {
+  color: #ffabb7;
+  overflow-wrap: anywhere;
+}
+.studioBody .good {
+  color: #94ead0;
+}
+.studioBody .grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 11px;
+}
+.studioBody .trainOptions {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.studioInset,
+.inspection {
+  border-radius: 16px;
+  box-shadow: var(--rim);
+  background: linear-gradient(120deg, #c0afff0e, #8791ff08);
+  padding: 14px;
+  min-width: 0;
+  gap: 11px;
+}
+.studioBody .studioInset strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.callHint {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  background: #9972ff12;
+}
+.callHint svg {
+  margin-top: 2px;
+}
+.studioBody .studentMode,
+.labTools .activeProfile {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #cbbaff;
+}
+.studentMode svg,
+.activeProfile svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.studioBody .profileControls {
+  flex-wrap: wrap;
+}
+.studioForm .teacherOverride {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.teacherOverride label {
+  margin: 10px 0;
+}
+.pairSummary .stack {
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: 13px;
+}
+@media (min-width: 851px) and (min-height: 571px) {
+  .studioForm .runBar {
+    position: sticky;
+    bottom: -15px;
+    z-index: 1;
+    background: linear-gradient(transparent, #141325 40%);
+    padding: 14px 0 6px;
+  }
+}
+.runBar .primary {
+  width: 100%;
+  min-height: 40px;
+}
+.monitor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border-radius: 20px;
+  box-shadow:
+    var(--rim),
+    0 12px 30px #03030d45;
+  background: linear-gradient(139deg, #bfb5ff13, #91afff05), #12122588;
+}
+.monitor > * {
+  flex: none;
+}
+.monitor progress {
+  width: 100%;
+}
+.monitor .console {
+  background: #06061196;
+  height: 174px;
+}
+.monitor .dot:not(.liveDot) {
+  background: #9994ae;
+  box-shadow: none;
+}
+.liveDot {
+  animation: glint 1.15s ease-in-out infinite alternate;
+}
+.statusLine {
+  margin-top: 8px;
+}
+.statusLine strong {
+  font-size: 17px;
+  font-family: "Manrope Variable", sans-serif;
+  letter-spacing: -0.02em;
+}
+.jobMetrics {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 7px;
+}
+.jobMetrics > div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  background: #d3d1ff0b;
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.jobMetrics strong {
+  font-size: 16px;
+  font-weight: 590;
+  font-variant-numeric: tabular-nums;
+}
+.inspection details {
+  margin: 0;
+  padding: 10px;
+  background: #08081559;
+}
+.inspection summary span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.inspection summary b {
+  white-space: nowrap;
+  font-size: 11px;
+  color: #abdecf;
+}
+.inspection pre,
+.labTools pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 30dvh;
+}
+.inspection .stack {
+  animation: enter 0.18s var(--e);
+}
+.labTools {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  width: 305px;
+  min-width: 0;
+  flex: none;
+  animation: enter 0.22s var(--e);
+  z-index: 3;
+}
+.labTools > .row {
+  gap: 5px;
+}
+.labTools .search {
+  margin: 0;
+}
+.labTools .studioInset {
+  padding: 10px;
+}
+.labTools .studioInset strong {
+  overflow-wrap: anywhere;
+}
+.labTools .studioInset .row {
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.labTools button {
+  font-size: 12px;
+}
+.labTools .studioInset button:not(.primary),
+.labToolsToggle {
+  background: var(--tint);
+  box-shadow: var(--rim);
+}
+.labToolList {
+  min-height: 50px;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.labToolList > button,
+.labToolList .toolGroup,
+.toolOption button {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 9px;
+  color: #dad9e7;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.labToolList .toolGroup {
+  margin-top: 10px;
+  background: #b8a2ff12;
+  color: #d1beff;
+}
+.labToolList > div > small {
+  display: block;
+  margin: 7px;
+}
+.toolOption {
+  position: relative;
+}
+.toolOption button {
+  padding-right: 34px;
+}
+.toolOption details {
+  padding: 0;
+  background: none;
+  margin: 0;
+  box-shadow: none;
+}
+.toolOption details summary {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  padding: 7px;
+}
+.toolOption details[open] {
+  padding: 5px 9px 10px;
+}
+.toolOption details[open] svg {
+  transform: none;
+}
+.labTools:not(.wide) {
+  position: fixed;
+  top: 78px;
+  right: 22px;
+  width: auto;
+  padding: 6px;
+  border-radius: 15px;
+}
+@media (max-width: 1000px) {
+  .labTools.wide {
+    position: fixed;
+    inset: 10px 10px 10px auto;
+    max-width: calc(100vw - 20px);
+    background: var(--sheen), #0f0d1ef2;
+    z-index: 6;
+    overflow: auto;
+  }
+  .labTools:not(.wide) {
+    right: 16px;
+  }
+  .studioLayout {
+    gap: 10px;
+  }
+  .labTabs button {
+    font-size: 12px;
+    gap: 6px;
+  }
+}
+@media (max-width: 850px), (max-height: 570px) {
+  dialog.studioWindow {
+    overflow: auto;
+  }
+  .studioBody {
+    max-height: none;
+    gap: 12px;
+    padding: 14px;
+  }
+  .studioLayout {
+    grid-template-columns: 1fr;
+  }
+  .studioForm,
+  .monitor {
+    overflow: visible;
+    max-height: none;
+    scrollbar-gutter: auto;
+  }
+  .labTabs {
+    flex-wrap: wrap;
+  }
+  .labTabs button,
+  .dialogBody .labTabs button:not(.chosen) {
+    flex: 1 1 auto;
+    padding: 8px 10px;
+  }
+  .monitor:has(.liveDot) {
+    order: -1;
+  }
+  .monitor:has(.liveDot) .console {
+    height: 124px;
+  }
+}
+@media (max-width: 520px) {
+  .studioWindow .heading small {
+    order: 2;
+    flex: 1 0 100%;
+    max-width: 100%;
+    font-size: 10px;
+  }
+  .studioWindow .heading > button {
+    margin-left: auto;
+  }
+  .studioBody .grid,
+  .studioBody .trainOptions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .studioBody .heading h2 {
+    font-size: 18px;
+  }
+  .labTabs button,
+  .dialogBody .labTabs button:not(.chosen) {
+    font-size: 11.5px;
+    gap: 5px;
+    padding: 8px;
+  }
+  .labTools:not(.wide) {
+    top: 76px;
+  }
+  .studioForm .tabs button {
+    flex-grow: 1;
+  }
+}
