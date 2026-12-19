@@ -1,4 +1,6 @@
 <div align="center">
+
+Автор DUSHESS-AI Studio и собственной модели DUSHESS-AI: DUSHESS-DEV. Сторонние модели и библиотеки сохраняют своё авторство.
   <img src="frontend/public/mark.svg" width="72" alt="">
 
 # DUSHESS-AI Studio

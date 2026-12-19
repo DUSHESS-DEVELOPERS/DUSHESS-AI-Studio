@@ -51,6 +51,7 @@ export function StudioRelease() {
     <span className="studioRelease">
       <b data-stage={channel}>{channel}</b>
       <span>{version}</span>
+      <span className="studioCredit" title="Автор DUSHESS-AI Studio">by DUSHESS-DEV</span>
     </span>
   );
 }

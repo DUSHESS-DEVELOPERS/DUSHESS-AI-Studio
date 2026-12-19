@@ -19,6 +19,7 @@ REQUIREMENTS = "\n".join(PROJECT["dependencies"]) + "\n"
 WINDOWS_FILES = ("Start.cmd", "Qwen.cmd", "Qwen.py", "README.txt", "requirements.txt")
 SOURCES = (
     "Chat.py",
+    "AUTHORS.md",
     "pyproject.toml",
     "Agent.md",
     "extensions/python_tools/example.py",
