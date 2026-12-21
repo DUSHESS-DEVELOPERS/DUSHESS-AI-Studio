@@ -54,13 +54,16 @@ async def local(request: Request, call_next):
     origin = request.headers.get("origin")
     if (
         not re.fullmatch(r"(127\.0\.0\.1|localhost)(:\d+)?", host)
-        or origin
-        and origin != "http://" + host
+        or (origin is not None and origin != "http://" + host)
+        or len(request.headers.getlist("origin")) > 1
     ):
         return JSONResponse({}, 403)
     if request.method != "GET" and request.headers.get("x-dushess") != "1":
         return JSONResponse({}, 403)
-    if int(request.headers.get("content-length", "0")) > 270000000:
+    length = request.headers.get("content-length", "0")
+    if not re.fullmatch("[0-9]{1,20}", length):
+        return JSONResponse({}, 400)
+    if int(length) > 270000000:
         return JSONResponse({}, 413)
     LANG.set(request.headers.get("x-lang", "ru"))
     response = await call_next(request)
@@ -68,6 +71,9 @@ async def local(request: Request, call_next):
         "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' blob: data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
     )
     response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    response.headers["X-Frame-Options"] = "DENY"
     if request.url.path.startswith("/api"):
         response.headers["Cache-Control"] = "no-store"
     return response
@@ -129,7 +135,7 @@ def state(q: str = ""):
 @app.get("/api/health")
 def health():
     mem = psutil.virtual_memory()
-    stats = dict(
+    stats: dict[str, object] = dict(
         ram=mem.used,
         total=mem.total,
         gpu=None,
@@ -263,6 +269,7 @@ def extensions():
 
 @app.post("/api/actions")
 async def actions(d: dict):
+    vote = None
     op = d["op"]
     key = d.get("id")
     with store.connection() as db:
@@ -300,7 +307,7 @@ async def actions(d: dict):
         elif op == "forget":
             db.execute("DELETE FROM facts WHERE key=?", (key,))
         elif op == "file":
-            if not re.fullmatch("[a-f0-9]{32}", key):
+            if not isinstance(key, str) or not re.fullmatch("[a-f0-9]{32}", key):
                 raise ValueError("id")
             db.execute("DELETE FROM files WHERE id=?", (key,))
             (DATA / "attachments" / key).unlink(missing_ok=True)

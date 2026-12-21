@@ -20,6 +20,7 @@ WINDOWS_FILES = ("Start.cmd", "Qwen.cmd", "Qwen.py", "README.txt", "requirements
 SOURCES = (
     "Chat.py",
     "AUTHORS.md",
+    "CHANGELOG.md",
     "pyproject.toml",
     "Agent.md",
     "extensions/python_tools/example.py",

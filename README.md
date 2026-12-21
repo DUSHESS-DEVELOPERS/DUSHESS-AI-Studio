@@ -7,9 +7,9 @@
 
 **Локальный чат с ИИ, работа с документами и обучение моделей на своём компьютере**
 
-[Скачать для Windows x64](https://github.com/DUSHESS-DEVELOPERS/DUSHESS-AI-Studio/releases/tag/v1.0.0-beta) · [Видео и справочник](https://dushess-dev.vercel.app/studio) · [Руководство](docs/guide.md) · [Сообщить об ошибке](https://github.com/DUSHESS-DEVELOPERS/DUSHESS-AI-Studio/issues/new/choose)
+[Скачать для Windows x64](https://github.com/DUSHESS-DEVELOPERS/DUSHESS-AI-Studio/releases/tag/v1.0.0-beta.1) · [Видео и справочник](https://dushess-dev.vercel.app/studio) · [Руководство](docs/guide.md) · [Сообщить об ошибке](https://github.com/DUSHESS-DEVELOPERS/DUSHESS-AI-Studio/issues/new/choose)
 
-![Версия](https://img.shields.io/badge/1.0.0-beta-ffbd63?style=flat-square)
+![Версия](https://img.shields.io/badge/1.0.0-beta.1-ffbd63?style=flat-square)
 ![Python 3.14](https://img.shields.io/badge/Python-3.14-509bee?style=flat-square)
 ![React](https://img.shields.io/badge/React-19-9464fa?style=flat-square)
 
@@ -22,7 +22,7 @@
 ## Первый запуск на Windows
 
 1. Установите [Python 3.14 для Windows x64](https://www.python.org/downloads/windows/) с pip.
-2. Скачайте [DUSHESS-AI-Studio-1.0.0-beta.zip](https://github.com/DUSHESS-DEVELOPERS/DUSHESS-AI-Studio/releases/download/v1.0.0-beta/DUSHESS-AI-Studio-1.0.0-beta-DUSHESS-DEV.zip) из раздела **Releases** и распакуйте в отдельную папку. В этом архиве уже собран интерфейс.
+2. Скачайте [DUSHESS-AI-Studio-1.0.0-beta.1.zip](https://github.com/DUSHESS-DEVELOPERS/DUSHESS-AI-Studio/releases/download/v1.0.0-beta.1/DUSHESS-AI-Studio-1.0.0-beta.1.zip) из раздела **Releases** и распакуйте в отдельную папку. В этом архиве уже собран интерфейс.
 3. Для локального диалога запустите `Qwen.cmd`. Сценарий загрузит около 1 ГБ с Hugging Face и сверит SHA-256. Для подключения собственного сервера или API этот шаг можно пропустить.
 4. Откройте `Start.cmd`. При первом запуске нужны интернет и место для библиотек, включая PyTorch. Откроется [127.0.0.1:8501](http://127.0.0.1:8501).
 5. Отправьте `/calc (2 + 3) * 4`. Ожидаемый результат **20**. Для этого примера модель и ключи не нужны. Для свободного диалога выберите установленную модель или настройте подключение в разделе **Модели**.

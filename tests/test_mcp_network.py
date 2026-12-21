@@ -4,6 +4,7 @@ import asyncio
 import json
 import socket
 import unittest
+from typing import Literal
 from unittest.mock import patch
 
 import uvicorn
@@ -19,7 +20,7 @@ class NetworkMCP(unittest.IsolatedAsyncioTestCase):
             with self.subTest(kind=kind):
                 await self.run_transport(kind)
 
-    async def run_transport(self, kind: str):
+    async def run_transport(self, kind: Literal["http", "sse"]):
         mcp = FastMCP("Локальная проверка", host="127.0.0.1", log_level="WARNING")
 
         @mcp.tool()

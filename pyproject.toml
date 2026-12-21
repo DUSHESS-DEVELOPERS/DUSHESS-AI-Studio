@@ -1,7 +1,7 @@
 [project]
 name = "dushess"
 authors = [{ name = "DUSHESS-DEV" }]
-version = "1.0.0-beta"
+version = "1.0.0-beta.1"
 description = "Локальное приложение DUSHESS"
 requires-python = ">=3.14,<3.15"
 dependencies = [

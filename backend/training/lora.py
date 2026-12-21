@@ -52,7 +52,7 @@ def fit(job, pipe):
     epoch = 0
     curve = []
     last_report = 0.0
-    metrics = dict(
+    metrics: dict[str, object] = dict(
         samples=len(samples), has_validation=bool(valid), base_adapter=job.base_adapter
     )
 
@@ -192,7 +192,7 @@ def fit(job, pipe):
             if score < best:
                 if cancelled("publishing"):
                     return
-                net.save_pretrained(checkpoint, safe_serialization=True)
+                net.save_pretrained(str(checkpoint), safe_serialization=True)
                 best = score
                 metrics.update(best_epoch=epoch, best_loss=best)
                 stale = 0

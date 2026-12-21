@@ -45,8 +45,8 @@ class Studio(unittest.IsolatedAsyncioTestCase):
         store.put("settings", cfg.model_dump())
 
     def job(self, **args):
-        return studio.Job(
-            **(
+        return studio.Job.model_validate(
+            (
                 dict(
                     source="self",
                     teacher="custom",
@@ -176,7 +176,7 @@ class Studio(unittest.IsolatedAsyncioTestCase):
             await studio.task
         self.assertEqual(studio.state["phase"], "failed")
         self.assertEqual(len(self.saved()), 1)
-        self.assertEqual(store.get("last_job")["file"], studio.state["file"])
+        self.assertEqual(store.get("last_job", {})["file"], studio.state["file"])
 
     async def test_pause_resume_and_stop(self):
         started = asyncio.Event()
@@ -201,19 +201,19 @@ class Studio(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(started.wait(), 3)
             studio.control("stop")
             await asyncio.wait_for(studio.task, 3)
-        self.assertEqual(store.get("last_job")["phase"], "stopped")
+        self.assertEqual(store.get("last_job", {})["phase"], "stopped")
         self.assertEqual(len(self.saved()), 1)
 
     def test_revision_on_multiple_pages(self):
         rows = [dict(question=f"Запрос {i}", answer=f"Ответ {i}") for i in range(13)]
-        name = library.save(library.Edition(pairs=rows))["name"]
+        name = library.save(library.Edition.model_validate({"pairs": rows}))["name"]
         version = library.preview(name)["revision"]
         update = library.Revision(
             name=name,
             revision=version,
             edits={
                 0: None,
-                11: dict(question="Исправленный вопрос", answer="Проверено"),
+                11: library.Pair(question="Исправленный вопрос", answer="Проверено"),
             },
         )
         copy = library.revise(update)["name"]
@@ -232,8 +232,8 @@ class Studio(unittest.IsolatedAsyncioTestCase):
             library.Edition(
                 prefer_last=True,
                 pairs=[
-                    dict(question="Сумма 2+3?", answer="4"),
-                    dict(question="сумма 2 + 3!", answer="5"),
+                    library.Pair(question="Сумма 2+3?", answer="4"),
+                    library.Pair(question="сумма 2 + 3!", answer="5"),
                 ],
             )
         )
@@ -255,7 +255,7 @@ class Studio(unittest.IsolatedAsyncioTestCase):
 
     def test_preview_copy_and_scope(self):
         pairs = [dict(question=f"Запрос {i}", answer=f"Ответ {i}") for i in range(12)]
-        name = library.save(library.Edition(pairs=pairs))["name"]
+        name = library.save(library.Edition.model_validate({"pairs": pairs}))["name"]
         first = library.preview(name)
         self.assertTrue(first["more"])
         self.assertEqual(len(first["items"]), 10)
@@ -263,11 +263,15 @@ class Studio(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(last["more"])
         self.assertEqual(last["items"], pairs[-2:])
         last["items"][0]["answer"] = "Правка"
-        copy = library.save(library.Edition(pairs=last["items"]))["name"]
+        copy = library.save(library.Edition.model_validate({"pairs": last["items"]}))[
+            "name"
+        ]
         self.assertNotEqual(name, copy)
         self.assertEqual(library.preview(name, 10)["items"][0]["answer"], "Ответ 10")
         with self.assertRaises(ValueError):
-            library.save(library.Edition(pairs=[pairs[0], pairs[0]]))
+            library.save(
+                library.Edition.model_validate({"pairs": [pairs[0], pairs[0]]})
+            )
         p = self.student
         req = library.Profile(
             provider=p.id, model=p.model, url=p.url, file=name, instruction="Кратко"

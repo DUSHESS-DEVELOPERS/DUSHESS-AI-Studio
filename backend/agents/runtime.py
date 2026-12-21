@@ -128,6 +128,8 @@ async def python_run(name, args, emit):
     out = bytearray()
     try:
         async with asyncio.timeout(25):
+            if proc.stdin is None or proc.stdout is None:
+                raise RuntimeError("Missing tool pipe")
             proc.stdin.write(json.dumps([src, fn, args]).encode())
             await proc.stdin.drain()
             proc.stdin.close()
@@ -180,7 +182,10 @@ async def call(cfg, name, args, emit):
         return await python_run(name, args, emit)
     sid, tool = name.split(":", 1)
     c = await mcp_client.connect(next(s for s in cfg.servers if s.id == sid))
-    reply = await asyncio.wait_for(c.session.call_tool(tool, args), 60)
+    session = c.session
+    if session is None:
+        raise RuntimeError("MCP disconnected")
+    reply = await asyncio.wait_for(session.call_tool(tool, args), 60)
     return reply.model_dump_json()[:24000]
 
 

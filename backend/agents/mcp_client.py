@@ -33,7 +33,7 @@ class Client:
             async with AsyncExitStack() as stack:
                 if s.kind == "stdio":
                     rd, wr = os.pipe()
-                    err = stack.enter_context(os.fdopen(wr, "wb", buffering=0))
+                    err = stack.enter_context(os.fdopen(wr, "w", encoding="utf-8"))
 
                     def read_log():
                         decode = codecs.getincrementaldecoder("utf8")("replace")

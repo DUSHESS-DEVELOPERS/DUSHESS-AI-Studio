@@ -232,7 +232,8 @@ async def events(req: RequestChat):
         except Exception as exc:
             await queue.put({"type": "error", "text": error(exc)})
         finally:
-            if not asyncio.current_task().cancelling():
+            current = asyncio.current_task()
+            if current is None or not current.cancelling():
                 await queue.put(None)
 
     task = asyncio.create_task(work())

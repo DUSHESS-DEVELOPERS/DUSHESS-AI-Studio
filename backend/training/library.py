@@ -6,6 +6,7 @@ import time
 from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
+from typing import TypedDict
 
 from pydantic import Field
 
@@ -28,7 +29,19 @@ class Edition(Schema):
     pairs: list[Pair] = Field(min_length=1, max_length=500)
 
 
-def save(edition):
+class SavedDataset(TypedDict):
+    name: str
+    count: int
+
+
+class Preview(TypedDict):
+    items: list[dict[str, object]]
+    more: bool
+    size: int
+    revision: str
+
+
+def save(edition) -> SavedDataset:
     content = {}
     for pair in edition.pairs:
         q, a = check_text(pair.question), check_text(pair.answer)
@@ -41,7 +54,7 @@ def save(edition):
     path = dataset(f"curated-{time.time_ns()}.jsonl")
     with writing(path) as out:
         out.write("\n".join(content.values()) + "\n")
-    return dict(name=path.name, count=len(content))
+    return SavedDataset(name=path.name, count=len(content))
 
 
 def examples(path: Path):
@@ -125,7 +138,7 @@ def revise(request):
     return save(Edition(pairs=pairs))
 
 
-def preview(name: str, offset: int = 0):
+def preview(name: str, offset: int = 0) -> Preview:
     path = dataset(name)
     if not path.is_file() or offset < 0:
         raise ValueError(
@@ -149,7 +162,7 @@ def preview(name: str, offset: int = 0):
         items.append(item)
     if generated(name):
         verify(path, version)
-    return dict(
+    return Preview(
         items=items,
         more=more,
         size=path.stat().st_size,

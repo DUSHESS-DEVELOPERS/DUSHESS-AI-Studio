@@ -227,6 +227,8 @@ async def train(j):
 
 
 async def watch_worker():
+    if channel is None or process is None:
+        raise RuntimeError("worker")
     last_step = 0
     while True:
         await asyncio.sleep(0.2)
@@ -333,7 +335,7 @@ def control(action):
         raise ValueError("action")
     if not task or task.done():
         return
-    if process and process.is_alive() and not channel.closed:
+    if process and process.is_alive() and channel is not None and not channel.closed:
         try:
             channel.send(action)
         except BrokenPipeError, EOFError:

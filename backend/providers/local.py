@@ -4,6 +4,7 @@ import asyncio
 import os
 import threading
 from functools import lru_cache
+from typing import cast
 
 from backend.config import DATA, tr
 
@@ -66,7 +67,7 @@ def load(adapter=""):
         net = PeftModel.from_pretrained(
             net, DATA / "models" / "adapters" / adapter, local_files_only=True
         )
-    return net.to(device).eval(), tok
+    return cast(torch.nn.Module, net).to(device).eval(), tok
 
 
 async def stream(p, messages, system):
@@ -99,8 +100,14 @@ async def stream(p, messages, system):
                             push(text)
 
                 class Stop(StoppingCriteria):
-                    def __call__(self, *args, **kwargs):
-                        return stop.is_set()
+                    def __call__(self, input_ids, scores, **kwargs):
+                        stopped = torch.full(
+                            (input_ids.shape[0],),
+                            stop.is_set(),
+                            dtype=torch.bool,
+                            device=input_ids.device,
+                        )
+                        return cast(torch.BoolTensor, stopped)
 
                 instruction = (
                     "You are a helpful assistant. Respond in the language of the user. If unsure, say so.\n"
@@ -113,12 +120,15 @@ async def stream(p, messages, system):
                 tokens = tok.encode(raw, add_special_tokens=False)
                 if len(tokens) > 4096:
                     tokens = tokens[:384] + tokens[-3712:]
-                ids = torch.tensor([tokens], device=net.device)
+                ids = torch.tensor([tokens], device=next(net.parameters()).device)
                 opts = {"do_sample": p.temp > 0}
                 if p.temp:
                     opts.update(temperature=p.temp, top_p=p.top_p, top_k=p.top_k)
                 with torch.inference_mode():
-                    net.generate(
+                    generate = getattr(net, "generate", None)
+                    if not callable(generate):
+                        raise TypeError("Model cannot generate")
+                    generate(
                         input_ids=ids,
                         attention_mask=torch.ones_like(ids),
                         max_new_tokens=min(2048, p.limit),

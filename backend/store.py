@@ -219,7 +219,8 @@ def restore(rows):
             tr("Нужен список из 1–10 000 сообщений.", "Expected 1–10,000 messages.")
         )
     with connection() as db:
-        ids = {None: None}
+        ids: dict[int | str | None, int | None] = {None: None}
+        chat = None
         previous = None
         for i, r in enumerate(rows, 1):
             invalid = tr(
@@ -239,7 +240,7 @@ def restore(rows):
                 or status not in ("done", "running", "interrupted", "failed")
             ):
                 raise ValueError(invalid)
-            if i == 1:
+            if chat is None:
                 chat = db.execute(
                     "INSERT INTO chats(title,updated) VALUES(?,?)",
                     (r["question"][:80], time.time()),
@@ -269,5 +270,7 @@ def restore(rows):
                 ),
             ).lastrowid
             previous = key
-        db.execute("UPDATE chats SET leaf=? WHERE id=?", (ids[key], chat))
+        if chat is None or previous is None:
+            raise ValueError("Missing chat")
+        db.execute("UPDATE chats SET leaf=? WHERE id=?", (ids[previous], chat))
         return chat

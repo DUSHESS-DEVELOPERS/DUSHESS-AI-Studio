@@ -12,7 +12,7 @@ from playwright.sync_api import sync_playwright
 
 
 class Static(SimpleHTTPRequestHandler):
-    def log_message(self, *args):
+    def log_message(self, format, *args):
         return
 
 

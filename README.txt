@@ -1,4 +1,4 @@
-﻿DUSHESS-AI Studio 1.0.0-beta для Windows x64
+﻿DUSHESS-AI Studio 1.0.0-beta.1 для Windows x64
 
 Автор DUSHESS-AI Studio и собственной модели DUSHESS-AI: DUSHESS-DEV. Сторонние модели и библиотеки сохраняют своё авторство.
 

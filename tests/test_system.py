@@ -115,7 +115,9 @@ class System(unittest.IsolatedAsyncioTestCase):
             ("ПРЕ и ПРИ", 10),
             ("Past Simple vs Present Perfect", 2),
         ]:
-            self.assertTrue(guides.lookup(q, path).source.endswith("· " + str(n)))
+            result = guides.lookup(q, path)
+            assert result is not None
+            self.assertTrue(result.source.endswith("· " + str(n)))
         for q in [
             "Что такое Python?",
             "слова",
@@ -150,6 +152,8 @@ class System(unittest.IsolatedAsyncioTestCase):
             patch.object(httpx, "AsyncClient", client),
             patch.object(registry, "secrets", lambda p: {}),
         ):
+            p = None
+            msgs = [{"role": "user", "content": "Hi"}]
             for p in defaults().providers:
                 if p.kind in ("mini", "local"):
                     continue
@@ -163,8 +167,8 @@ class System(unittest.IsolatedAsyncioTestCase):
                     p.kind,
                     'data: {"choices":[{"delta":{"content":"hi"}}]}\n\ndata: [DONE]\n\n',
                 )
-                msgs = [{"role": "user", "content": "Hi"}]
                 self.assertEqual(await registry.collect(p, msgs), "hi")
+            assert p is not None
             wire = 'data: {"choices":[{"delta":{"content":"part"}}]}\n\n'
             with self.assertRaises(ValueError):
                 await registry.collect(p, msgs)

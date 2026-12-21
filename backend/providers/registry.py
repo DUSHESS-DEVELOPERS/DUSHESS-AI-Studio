@@ -126,7 +126,7 @@ def payload(p: Provider, messages, system, images):
             ] + [{"type": "text", "text": msgs[-1]["content"]}]
         return url + "/messages", dict(**common, messages=msgs, system=system)
     if p.kind == "gemini":
-        content = [
+        content: list[dict] = [
             dict(
                 role="model" if m["role"] == "assistant" else "user",
                 parts=[{"text": m["content"]}],

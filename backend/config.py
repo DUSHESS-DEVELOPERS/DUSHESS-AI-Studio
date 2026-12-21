@@ -30,24 +30,27 @@ class Schema(BaseModel):
     )
 
 
+ProviderKind = Literal[
+    "mini",
+    "local",
+    "ollama",
+    "lmstudio",
+    "localai",
+    "llama",
+    "openai",
+    "anthropic",
+    "gemini",
+    "router",
+    "lite",
+    "together",
+    "custom",
+]
+
+
 class Provider(Schema):
     id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,60}$")
     name: str
-    kind: Literal[
-        "mini",
-        "local",
-        "ollama",
-        "lmstudio",
-        "localai",
-        "llama",
-        "openai",
-        "anthropic",
-        "gemini",
-        "router",
-        "lite",
-        "together",
-        "custom",
-    ]
+    kind: ProviderKind
     url: str = ""
     model: str = ""
     system: str = ""
@@ -105,7 +108,7 @@ class RequestChat(Schema):
 
 
 def defaults() -> Settings:
-    records = [
+    records: list[tuple[ProviderKind, str, str, str]] = [
         ("mini", MINI_NAME, "", MINI_NAME),
         ("ollama", "Ollama", "http://127.0.0.1:11434", ""),
         ("lmstudio", "LM Studio", "http://127.0.0.1:1234/v1", ""),

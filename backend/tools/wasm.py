@@ -57,7 +57,10 @@ def execute():
         store.set_wasi(cfg)
         instance = linker.instantiate(store, module)
         try:
-            instance.exports(store)["_start"](store)
+            start = instance.exports(store)["_start"]
+            if not isinstance(start, w.Func):
+                raise TypeError("Invalid WASM entry point")
+            start(store)
         except w.ExitTrap as exc:
             if exc.code:
                 raise SystemExit(exc.code)

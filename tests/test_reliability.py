@@ -87,6 +87,21 @@ class Reliability(unittest.IsolatedAsyncioTestCase):
             if x.startswith("data: ")
         ]
 
+    async def test_local_request_policy(self):
+        for headers, status in (
+            ({"origin": ""}, 403),
+            ({"origin": "https://example.org"}, 403),
+            ({"content-length": "-1"}, 400),
+            ({"content-length": "270000001"}, 413),
+        ):
+            response = await self.client.get("state", headers=headers)
+            self.assertEqual(response.status_code, status)
+        response = await self.client.get("state")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["cross-origin-resource-policy"], "same-origin")
+        self.assertEqual(response.headers["referrer-policy"], "no-referrer")
+        self.assertEqual(response.headers["x-frame-options"], "DENY")
+
     async def test_no_weights(self):
         self.assertEqual((await self.ask("/calc 8*7"))[1]["text"], "56")
         for model, label in [("mini", "DUSHESS-AI"), ("local", "Qwen")]:

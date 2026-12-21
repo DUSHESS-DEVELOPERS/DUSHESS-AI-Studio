@@ -124,9 +124,11 @@ def main():
                         )
 
                 snap("home")
-                assert page.locator("aside").bounding_box()["width"] == 232
+                aside = page.locator("aside").bounding_box()
+                assert aside and aside["width"] == 232
                 dock = page.locator(".composer").bounding_box()
                 pane = page.locator(".chatPane").bounding_box()
+                assert dock and pane
                 bottom = pane["y"] + pane["height"]
                 assert abs(bottom - 889) < 1, pane
                 assert (
@@ -137,7 +139,8 @@ def main():
                 assert page.locator(".composer").evaluate(
                     "d=>getComputedStyle(d).position === 'absolute'"
                 )
-                assert page.locator(".composeTools").bounding_box()["height"] == 28
+                tools = page.locator(".composeTools").bounding_box()
+                assert tools and tools["height"] == 28
                 box = page.locator(".composer textarea")
                 box.fill("@")
                 menu = page.locator(".menu.mentions")

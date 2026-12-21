@@ -19,7 +19,7 @@ from playwright.sync_api import sync_playwright
 class Endpoint(BaseHTTPRequestHandler):
     replies = []
 
-    def log_message(self, *args):
+    def log_message(self, format, *args):
         return
 
     def do_POST(self):

@@ -73,7 +73,7 @@ def decode(text: str, *, review: bool, local: bool) -> dict:
         if [m[1].lower() for m in marks] != list(fields) or marks[0].start():
             raise InvalidSample(message)
         ends = [m.start() for m in marks[1:]] + [len(text)]
-        data = {
+        data: dict[str, object] = {
             m[1].lower(): text[m.end() : end].strip()
             for m, end in zip(marks, ends, strict=True)
         }
@@ -93,7 +93,7 @@ def decode(text: str, *, review: bool, local: bool) -> dict:
         data[field] = value.strip()
     if review:
         raw = data.get("score")
-        if isinstance(raw, bool):
+        if isinstance(raw, bool) or not isinstance(raw, (str, int, float)):
             raise InvalidSample(message)
         if isinstance(raw, str):
             raw = re.sub(r"\s*/\s*100$", "", raw.strip())
