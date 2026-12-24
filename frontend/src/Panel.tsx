@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import {
   api,
+  endpoint,
+  localServer,
   upload,
   useLang,
   size,
@@ -62,27 +64,69 @@ function Switch({
   );
 }
 function Secrets({
-  id,
-  server = false,
-  saved,
+  target,
+  saved = false,
   commit,
 }: {
-  id: string;
-  server?: boolean;
-  saved: boolean;
+  target: Provider | Server;
+  saved?: boolean;
   commit: () => Promise<void>;
 }) {
   const t = useLang(),
+    server = "address" in target,
     [key, set] = useState(""),
     [h, headers] = useState(""),
+    [saving, wait] = useState(false),
     [ok, status] = useState(saved);
   async function save(clear = false) {
-    const values = clear ? {} : JSON.parse(h || "{}");
-    await commit();
-    await api("secret", { id, server, key: clear ? "" : key, headers: values });
-    status(!clear);
-    set("");
-    headers("");
+    if (saving) return;
+    let values: unknown = {};
+    if (clear) {
+      if (
+        !confirm(
+          t("Очистить секреты подключения?", "Clear connection secrets?"),
+        )
+      )
+        return;
+    } else {
+      // Текст SyntaxError может содержать фрагмент секретного значения.
+      try {
+        if (h) values = JSON.parse(h);
+      } catch {
+        values = null;
+      }
+      if (
+        !values ||
+        typeof values !== "object" ||
+        Array.isArray(values) ||
+        Object.values(values).some((v) => typeof v !== "string") ||
+        (!key && !Object.keys(values).length)
+      ) {
+        warn(
+          t(
+            "Укажите JSON-объект со строковыми значениями.",
+            "Enter a JSON object with string values.",
+          ),
+        );
+        return;
+      }
+    }
+    wait(true);
+    try {
+      await commit();
+      await api("secret", {
+        id: target.id,
+        expected: endpoint(target),
+        server,
+        key: clear ? "" : key,
+        headers: values,
+      });
+      status(!clear);
+      set("");
+      headers("");
+    } finally {
+      wait(false);
+    }
   }
   return (
     <details>
@@ -95,15 +139,21 @@ function Secrets({
       </summary>
       <div className="stack">
         <small>
-          {t(
-            "Секреты привязаны к адресу и сохраняются в хранилище ОС. При сохранении заменяются все поля.",
-            "Secrets are stored in the OS vault for this address. Saving replaces all fields.",
-          )}
+          {server && target.kind === "stdio"
+            ? t(
+                "Studio привязывает переменные в хранилище ОС к команде и её аргументам. После перехода со старой версии введите их заново. Сохранение заменяет все поля.",
+                "Variables in the OS vault are tied to this command and its arguments. Re-enter them once when upgrading from an older version. Saving replaces all fields.",
+              )
+            : t(
+                "Секреты привязаны к адресу и сохраняются в хранилище ОС. При сохранении заменяются все поля.",
+                "Secrets are stored in the OS vault for this address. Saving replaces all fields.",
+              )}
         </small>
         {!server && (
           <input
             type="password"
             autoComplete="off"
+            disabled={saving}
             placeholder="API Key"
             value={key}
             onChange={(e) => set(e.target.value)}
@@ -111,15 +161,19 @@ function Secrets({
         )}
         <input
           type="password"
+          autoComplete="off"
+          disabled={saving}
           placeholder='{"X-Header": "value"}'
           value={h}
           onChange={(e) => headers(e.target.value)}
         />
         <div className="row">
-          <button disabled={!h && !key} onClick={() => save()}>
+          <button disabled={saving || (!h && !key)} onClick={() => save()}>
             {t("Сохранить секреты", "Save secrets")}
           </button>
-          <button onClick={() => save(true)}>{t("Очистить", "Clear")}</button>
+          <button disabled={saving} onClick={() => save(true)}>
+            {t("Очистить", "Clear")}
+          </button>
         </div>
       </div>
     </details>
@@ -138,6 +192,9 @@ export default function Panel(props: Props) {
     [rules, write] = useState(state.rules);
   const t = useLang();
   const p = s.providers.find((x) => x.id === id) || s.providers[0];
+  const sameEndpoint = state.settings.providers.some(
+    (x) => x.id === p.id && x.url === p.url && x.kind === p.kind,
+  );
   const missingWeights =
     p.kind === "mini" ? !state.model : p.kind === "local" && !state.local;
   const selectable =
@@ -173,7 +230,11 @@ export default function Panel(props: Props) {
     report("");
     try {
       if (!auto) await commit();
-      const found = await api<string[]>("models", { id: p.id, load });
+      const found = await api<string[]>("models", {
+        id: p.id,
+        expected: endpoint(p),
+        load,
+      });
       models(found);
       report(
         found.length
@@ -192,10 +253,8 @@ export default function Panel(props: Props) {
     report("");
     if (
       panel === "models" &&
-      ["mini", "local", "ollama", "lmstudio", "llama", "localai"].includes(
-        p.kind,
-      ) &&
-      state.settings.providers.some((x) => x.id === id)
+      sameEndpoint &&
+      (p.kind === "mini" || p.kind === "local" || localServer(p))
     )
       discover(false, true);
   }, [id]);
@@ -297,13 +356,19 @@ export default function Panel(props: Props) {
                 Base URL
                 <input
                   value={p.url}
-                  onChange={(e) => update({ url: e.target.value })}
+                  disabled={loading}
+                  spellCheck={false}
+                  onChange={(e) => {
+                    models([]);
+                    report("");
+                    update({ url: e.target.value });
+                  }}
                 />
               </label>
               <Secrets
-                key={id}
-                id={p.id}
-                saved={state.keys.includes(id)}
+                key={JSON.stringify([p.id, p.kind, p.url])}
+                target={p}
+                saved={sameEndpoint && state.keys.includes(p.id)}
                 commit={commit}
               />
               <label>
@@ -840,36 +905,17 @@ export default function Panel(props: Props) {
   );
 }
 
-function Mcp({
-  x,
-  connected,
-  commit,
-  update,
-  remove,
-}: {
+interface McpProps {
   x: Server;
   connected?: boolean;
   commit: () => Promise<void>;
   update: (p: Partial<Server>) => void;
   remove: () => void;
-}) {
-  const t = useLang(),
-    [ins, set] = useState<{
-      tools: { name: string }[];
-      prompts: unknown[];
-      resources: unknown[];
-    }>();
-  const [logs, log] = useState("");
-  useEffect(() => {
-    if (!ins || !x.enabled) return;
-    const tick = () =>
-      api<string>("mcp/" + encodeURIComponent(x.id) + "/logs")
-        .then(log)
-        .catch(warn);
-    tick();
-    const id = setInterval(tick, 1200);
-    return () => clearInterval(id);
-  }, [ins, x.enabled, x.id]);
+}
+
+function Mcp(props: McpProps) {
+  const { x, connected, update } = props;
+  const t = useLang();
   return (
     <div className="tile">
       <Switch
@@ -895,11 +941,17 @@ function Mcp({
       <input
         placeholder={x.kind === "stdio" ? t("Команда", "Command") : "https://…"}
         value={x.address}
-        onChange={(e) => {
-          set(undefined);
-          update({ address: e.target.value, allowed: [] });
-        }}
+        spellCheck={false}
+        onChange={(e) => update({ address: e.target.value, allowed: [] })}
       />
+      {x.kind !== "stdio" && (
+        <small>
+          {t(
+            "Для удалённого сервера нужен HTTPS. HTTP доступен только для localhost, 127.0.0.1 и [::1].",
+            "Remote servers require HTTPS. HTTP is limited to localhost, 127.0.0.1 and [::1].",
+          )}
+        </small>
+      )}
       {x.kind === "stdio" && (
         <textarea
           placeholder={t(
@@ -915,13 +967,39 @@ function Mcp({
           }
         />
       )}
-      <Secrets key={x.id} server id={x.id} saved={false} commit={commit} />
+      <McpSession key={JSON.stringify([x.id, endpoint(x)])} {...props} />
+    </div>
+  );
+}
+
+// При смене получателя сбрасываем вместе секреты, журнал и список инструментов.
+function McpSession({ x, commit, update, remove }: McpProps) {
+  const t = useLang(),
+    [ins, set] = useState<{
+      tools: { name: string }[];
+      prompts: unknown[];
+      resources: unknown[];
+    }>();
+  const [logs, log] = useState("");
+  useEffect(() => {
+    if (!ins || !x.enabled) return;
+    const tick = () =>
+      api<string>("mcp/" + encodeURIComponent(x.id) + "/logs")
+        .then(log)
+        .catch(warn);
+    tick();
+    const id = setInterval(tick, 1200);
+    return () => clearInterval(id);
+  }, [ins, x.enabled, x.id]);
+  return (
+    <>
+      <Secrets target={x} commit={commit} />
       <div className="row">
         <button
           disabled={!x.enabled}
           onClick={async () => {
             await commit();
-            set(await api("mcp", { id: x.id }));
+            set(await api("mcp", { id: x.id, expected: endpoint(x) }));
           }}
         >
           {t("Подключить и проверить", "Connect and inspect")}
@@ -944,6 +1022,6 @@ function Mcp({
           <pre>{JSON.stringify(ins, null, 2)}</pre>
         </>
       )}
-    </div>
+    </>
   );
 }

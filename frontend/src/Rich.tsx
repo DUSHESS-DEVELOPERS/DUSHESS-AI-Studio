@@ -243,11 +243,36 @@ function flatten(n: ReactNode): string {
 }
 const components: Components = {
   img: ({ alt }) => <span>{alt}</span>,
-  a: ({ href, children }) => (
-    <a href={href} target="_blank" rel="noreferrer">
-      {children}
-    </a>
-  ),
+  a: ({ href, children }) => {
+    // Относительные пути из текста модели не должны открывать локальный API.
+    if (!href) return <>{children}</>;
+    if (href.startsWith("#")) return <a href={href}>{children}</a>;
+    let url: URL;
+    try {
+      url = new URL(href, location.href);
+      if (
+        !["http:", "https:"].includes(url.protocol) ||
+        url.username ||
+        url.password ||
+        (url.origin === location.origin
+          ? /^\/api(?:\/|$)/i.test(decodeURIComponent(url.pathname))
+          : !/^https?:\/\/[^/\\]/i.test(href))
+      )
+        return <>{children}</>;
+    } catch {
+      return <>{children}</>;
+    }
+    return (
+      <a
+        href={url.origin === location.origin ? href : url.href}
+        title={url.host}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {children}
+      </a>
+    );
+  },
   table: ({ children }) => (
     <div className="table">
       <table>{children}</table>

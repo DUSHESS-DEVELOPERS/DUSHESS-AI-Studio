@@ -96,7 +96,12 @@ class Reliability(unittest.IsolatedAsyncioTestCase):
         ):
             response = await self.client.get("state", headers=headers)
             self.assertEqual(response.status_code, status)
+            self.assertEqual(response.headers.get("cache-control"), "no-store")
+            self.assertEqual(response.headers.get("x-content-type-options"), "nosniff")
         response = await self.client.get("state")
+        self.assertIn("form-action 'self'", response.headers["content-security-policy"])
+        self.assertEqual(response.headers["cross-origin-opener-policy"], "same-origin")
+        self.assertIn("microphone=()", response.headers["permissions-policy"])
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers["cross-origin-resource-policy"], "same-origin")
         self.assertEqual(response.headers["referrer-policy"], "no-referrer")

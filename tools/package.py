@@ -16,7 +16,9 @@ FRONTEND = ROOT / "frontend"
 PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]
 VERSION = PROJECT["version"]
 REQUIREMENTS = "\n".join(PROJECT["dependencies"]) + "\n"
-WINDOWS_FILES = ("Start.cmd", "Qwen.cmd", "Qwen.py", "README.txt", "requirements.txt")
+WINDOWS_FILES = (
+    "Start.cmd", "Qwen.cmd", "Qwen.py", "README.txt", "requirements.txt", "windows.lock"
+)
 SOURCES = (
     "Chat.py",
     "AUTHORS.md",
@@ -32,8 +34,92 @@ SOURCES = (
 )
 
 
+# Новые модули добавляйте явно после проверки их содержимого.
+BACKEND_FILES = (
+    "backend/__init__.py",
+    "backend/agents/__init__.py",
+    "backend/agents/functions.py",
+    "backend/agents/mcp_client.py",
+    "backend/agents/runtime.py",
+    "backend/config.py",
+    "backend/core/__init__.py",
+    "backend/core/chat.py",
+    "backend/core/facts.py",
+    "backend/files.py",
+    "backend/main.py",
+    "backend/providers/__init__.py",
+    "backend/providers/local.py",
+    "backend/providers/mini.py",
+    "backend/providers/registry.py",
+    "backend/store.py",
+    "backend/tools/__init__.py",
+    "backend/tools/documents.py",
+    "backend/tools/guides.py",
+    "backend/tools/native.py",
+    "backend/tools/wasm.py",
+    "backend/training/__init__.py",
+    "backend/training/builder.py",
+    "backend/training/dataset.py",
+    "backend/training/engine.py",
+    "backend/training/lessons.py",
+    "backend/training/library.py",
+    "backend/training/lora.py",
+    "backend/training/sources.py",
+    "backend/training/studio.py",
+    "backend/training/teacher.py",
+    "backend/training/web.py",
+)
+
+
+def backend_sources(root: Path):
+    for path in (root / "backend").rglob("*.py"):
+        name = path.relative_to(root).as_posix()
+        if name not in BACKEND_FILES:
+            raise ValueError(f"Неожиданный модуль в backend — {name}")
+    return {name: source(root / name) for name in BACKEND_FILES}
+
+
+def dist_allowed(relative: Path) -> bool:
+    return relative.as_posix() in ("index.html", "mark.svg") or (
+        relative.parent == Path("assets")
+        and re.fullmatch(
+            r"[A-Za-z0-9_-]+-[A-Za-z0-9_-]{8}\.(css|js|svg|ttf|woff2?)",
+            relative.name,
+        )
+        is not None
+    )
+
+
+def notice_allowed(name: str) -> bool:
+    if not name.lower().startswith(("license", "licence", "notice", "copying", "ofl")):
+        return False
+    if not re.fullmatch(
+        r"(license|licence|notice|copying|ofl)([-.](mit|apache(-2\.0)?|bsd|isc))?(\.(md|txt))?",
+        name.lower(),
+    ):
+        raise ValueError(f"Проверьте имя файла лицензии перед сборкой — {name}")
+    return True
+
+
 def windows_text(data):
     return data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+
+
+def check_lock(raw, requirements):
+    """Only pinned wheels, one SHA-256 per package, no pip options or URLs."""
+    pins = {}
+    for row in raw.decode("ascii").splitlines():
+        match = re.fullmatch(
+            r"([a-z0-9]+(?:-[a-z0-9]+)*)==([a-zA-Z0-9.+]+) --hash=sha256:[0-9a-f]{64}",
+            row,
+        )
+        if not match or match[1] in pins:
+            raise ValueError("Проверьте формат и повторы в windows.lock")
+        pins[match[1]] = match[2]
+    for row in requirements.splitlines():
+        name, version = row.split("==")
+        if pins.get(name) != version:
+            raise ValueError(f"Проверьте версию {name} в windows.lock")
 
 
 def digest(path):
@@ -64,14 +150,7 @@ def licenses():
             "/node_modules/", "/dependencies/"
         )
         base = f"licenses/{name}/"
-        notices = [
-            f
-            for f in path.iterdir()
-            if f.is_file()
-            and f.name.lower().startswith(
-                ("license", "licence", "notice", "copying", "ofl")
-            )
-        ]
+        notices = [f for f in path.iterdir() if f.is_file() and notice_allowed(f.name)]
         if notices:
             for f in notices:
                 yield base + f.name, source(f)
@@ -106,8 +185,8 @@ def contents():
     files = {name: source(ROOT / name) for name in SOURCES}
     for name in WINDOWS_FILES:
         files[name] = windows_text(source(ROOT / name))
-    for path in (ROOT / "backend").rglob("*.py"):
-        files[path.relative_to(ROOT).as_posix()] = source(path)
+    check_lock(files["windows.lock"], REQUIREMENTS)
+    files.update(backend_sources(ROOT))
     runtime = "data/runtime/python.zip"
     expected = re.search(
         rb'^SHA = "([0-9a-f]{64})"$',
@@ -129,10 +208,7 @@ def contents():
         if path.is_dir():
             continue
         relative = path.relative_to(dist)
-        if relative.as_posix() not in ("index.html", "mark.svg") and not (
-            relative.parent == Path("assets")
-            and path.suffix in (".css", ".js", ".svg", ".ttf", ".woff", ".woff2")
-        ):
+        if not dist_allowed(relative):
             raise ValueError(f"Неожиданный файл в dist — {relative}")
         files[path.relative_to(ROOT).as_posix()] = source(path)
     for href in re.findall(r'(?:src|href)="(/[^"]+)"', index):

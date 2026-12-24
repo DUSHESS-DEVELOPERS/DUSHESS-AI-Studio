@@ -9,7 +9,22 @@ from io import BytesIO
 import numpy as np
 
 from backend.config import DATA
+from backend.files import writing
 from backend.store import connection
+
+TEXT_LIMIT = 16_000_000
+IMAGE_FORMATS = ("PNG", "JPEG", "WEBP")
+
+
+def join_text(lines, limit=TEXT_LIMIT):
+    parts = []
+    size = 0
+    for line in lines:
+        size += len(line) + bool(parts)
+        if size > limit:
+            raise ValueError("text")
+        parts.append(line)
+    return "\n".join(parts)
 
 
 def vector(text: str):
@@ -29,22 +44,23 @@ def upload(name, raw, kb=False):
     ext = name.lower().split(".")[-1]
     mime = "text/plain"
     if ext in ("jpg", "jpeg", "webp", "png"):
+        if kb:
+            raise ValueError("image")
         from PIL import Image
 
-        with Image.open(BytesIO(raw)) as im:
-            if (
-                im.format not in ("PNG", "JPEG", "WEBP")
-                or im.width * im.height > 20000000
-                or kb
-            ):
-                raise ValueError("image")
-            mime = Image.MIME[im.format]
-            im.verify()
+        try:
+            with Image.open(BytesIO(raw), formats=IMAGE_FORMATS) as im:
+                if im.format not in IMAGE_FORMATS or im.width * im.height > 20_000_000:
+                    raise ValueError("image")
+                mime = Image.MIME[im.format]
+                im.verify()
+        except (OSError, SyntaxError, Image.DecompressionBombError) as exc:
+            raise ValueError("image") from exc
         body = ""
     elif ext == "pdf":
         from pypdf import PdfReader
 
-        body = "\n".join(
+        body = join_text(
             p.extract_text() or "" for p in PdfReader(BytesIO(raw)).pages[:200]
         )
     elif ext == "docx":
@@ -55,10 +71,10 @@ def upload(name, raw, kb=False):
         with ZipFile(BytesIO(raw)) as z:
             if sum(i.file_size for i in z.infolist()) > 64000000:
                 raise ValueError("DOCX")
-        body = "\n".join(p.text for p in Document(BytesIO(raw)).paragraphs)
+        body = join_text(p.text for p in Document(BytesIO(raw)).paragraphs)
     else:
         body = raw.decode("utf-8-sig")
-    if len(body) > 16000000 or (kb and not body.strip()):
+    if len(body) > TEXT_LIMIT or (kb and not body.strip()):
         raise ValueError("text")
     fid = uuid.uuid4().hex
     with connection() as db:
@@ -71,7 +87,8 @@ def upload(name, raw, kb=False):
                     (fid, i, part, vector(part).tobytes()),
                 )
         if mime != "text/plain":
-            (DATA / "attachments" / fid).write_bytes(raw)
+            with writing(DATA / "attachments" / fid, binary=True) as out:
+                out.write(raw)
     return {"id": fid, "name": name, "mime": mime}
 
 

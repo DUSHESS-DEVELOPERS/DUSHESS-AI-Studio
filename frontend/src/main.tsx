@@ -37,6 +37,8 @@ import {
 } from "lucide-react";
 import {
   api,
+  endpoint,
+  localServer,
   Locale,
   warn,
   stream,
@@ -106,11 +108,7 @@ function App() {
   useEffect(() => {
     if (pop !== "models" || !cfg) return;
     let cancelled = false;
-    const entries = cfg.providers.filter(
-      (x) =>
-        ["ollama", "lmstudio", "llama", "localai"].includes(x.kind) &&
-        /^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(x.url),
-    );
+    const entries = cfg.providers.filter(localServer);
     const now = performance.now();
     for (const x of entries) {
       let entry = scans.current.get(x.id);
@@ -118,7 +116,7 @@ function App() {
         entry = {
           time: now,
           url: x.url,
-          result: api<string[]>("models", { id: x.id }),
+          result: api<string[]>("models", { id: x.id, expected: endpoint(x) }),
         };
         scans.current.set(x.id, entry);
       }

@@ -8,18 +8,35 @@ from contextlib import asynccontextmanager
 
 import httpx
 import psutil
-from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi import APIRouter, FastAPI, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend import store
 from backend.agents import mcp_client, runtime
-from backend.config import DATA, LANG, MODEL, ROOT, VERSION, RequestChat, Settings, tr
+from backend.config import (
+    DATA,
+    LANG,
+    MODEL,
+    ROOT,
+    VERSION,
+    RequestChat,
+    Server,
+    Settings,
+    tr,
+)
 from backend.core.chat import encode, error, events
 from backend.files import writing
 from backend.providers import local as qwen
-from backend.providers.registry import discover, secrets
+from backend.providers.registry import (
+    base,
+    discover,
+    secret_id,
+    secrets,
+    validate_credentials,
+    validate_endpoint,
+)
 from backend.tools import documents
 from backend.training import library, studio
 
@@ -38,45 +55,66 @@ async def lifespan(app):
     ):
         studio.state["phase"] = "stopped"
         studio.log("DUSHESS · interrupted", "33")
-    yield
-    await studio.shutdown()
-    await mcp_client.close()
+    try:
+        yield
+    finally:
+        try:
+            await studio.shutdown()
+        finally:
+            await mcp_client.close()
 
 
 app = FastAPI(
     version=VERSION, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
 )
+api = APIRouter(prefix="/api", max_body_size=8 * 1024**2)
+BULK_LIMIT = 270_000_000
+settings_lock = asyncio.Lock()
 
 
 @app.middleware("http")
 async def local(request: Request, call_next):
-    host = request.headers.get("host", "")
-    origin = request.headers.get("origin")
-    if (
-        not re.fullmatch(r"(127\.0\.0\.1|localhost)(:\d+)?", host)
-        or (origin is not None and origin != "http://" + host)
-        or len(request.headers.getlist("origin")) > 1
-    ):
-        return JSONResponse({}, 403)
-    if request.method != "GET" and request.headers.get("x-dushess") != "1":
-        return JSONResponse({}, 403)
-    length = request.headers.get("content-length", "0")
-    if not re.fullmatch("[0-9]{1,20}", length):
-        return JSONResponse({}, 400)
-    if int(length) > 270000000:
-        return JSONResponse({}, 413)
-    LANG.set(request.headers.get("x-lang", "ru"))
-    response = await call_next(request)
+    response = await local_response(request, call_next)
     response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' blob: data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' blob: data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
     )
     response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
     response.headers["X-Frame-Options"] = "DENY"
-    if request.url.path.startswith("/api"):
+    if response.status_code >= 400 or request.url.path.startswith("/api"):
         response.headers["Cache-Control"] = "no-store"
     return response
+
+
+async def local_response(request: Request, call_next):
+    host = request.headers.get("host", "")
+    origin = request.headers.get("origin")
+    site = request.headers.getlist("sec-fetch-site")
+    if (
+        not re.fullmatch(r"(127\.0\.0\.1|localhost)(:\d+)?", host)
+        or len(request.headers.getlist("host")) != 1
+        or (origin is not None and origin != "http://" + host)
+        or len(request.headers.getlist("origin")) > 1
+        or (
+            request.url.path.startswith("/api/")
+            and site not in ([], ["none"], ["same-origin"])
+        )
+    ):
+        return JSONResponse({}, 403)
+    if request.method != "GET" and request.headers.getlist("x-dushess") != ["1"]:
+        return JSONResponse({}, 403)
+    length = request.headers.get("content-length", "0")
+    if len(request.headers.getlist("content-length")) > 1 or not re.fullmatch(
+        "[0-9]{1,20}", length
+    ):
+        return JSONResponse({}, 400)
+    if int(length) > BULK_LIMIT:
+        return JSONResponse({}, 413)
+    LANG.set(request.headers.get("x-lang", "ru"))
+    return await call_next(request)
 
 
 @app.exception_handler(RequestValidationError)
@@ -95,12 +133,22 @@ async def fail(req, e):
     return JSONResponse({"error": error(e)}, 400)
 
 
-@app.get("/api/state")
+def provider_keys(cfg):
+    keys = store.get("provider_keys")
+    if keys is not None:
+        return set(keys)
+    # Идентификаторы ранних версий не различали серверы и модели.
+    legacy = set(store.get("keys", [])) - {s.id for s in cfg.servers}
+    return {secret_id(p) for p in cfg.providers if p.id in legacy}
+
+
+@api.get("/state")
 def state(q: str = ""):
     with store.connection() as db:
         facts = dict(db.execute("SELECT key,value FROM facts"))
         kb = [dict(x) for x in db.execute("SELECT id,name FROM files WHERE kb=1")]
     cfg = store.settings()
+    keys = provider_keys(cfg)
     return dict(
         version=VERSION,
         settings=cfg,
@@ -128,11 +176,11 @@ def state(q: str = ""):
         ],
         adapter=store.get("adapter", ""),
         feedback=len(store.lessons()),
-        keys=store.get("keys", []),
+        keys=[p.id for p in cfg.providers if secret_id(p) in keys],
     )
 
 
-@app.get("/api/health")
+@api.get("/health")
 def health():
     mem = psutil.virtual_memory()
     stats: dict[str, object] = dict(
@@ -158,7 +206,7 @@ def health():
     return stats
 
 
-@app.post("/api/settings")
+@api.post("/settings")
 async def settings(cfg: Settings):
     if len(set(p.id for p in cfg.providers)) != len(cfg.providers) or not any(
         p.id == "mini" and p.kind == "mini" for p in cfg.providers
@@ -167,65 +215,99 @@ async def settings(cfg: Settings):
     for values in (cfg.agents, cfg.servers):
         if len({x.id for x in values}) != len(values):
             raise ValueError("id")
-    for p in cfg.servers:
-        if p.enabled and not p.address.strip():
+    for p in cfg.providers:
+        if p.url:
+            base(p)
+    for server in cfg.servers:
+        if server.enabled and not server.address.strip():
             raise ValueError("MCP")
-    if cfg.servers != store.settings().servers:
-        await mcp_client.close()
-    store.put("settings", cfg.model_dump())
+        if server.enabled and server.kind != "stdio":
+            validate_endpoint(server.address, mcp=True)
+    async with settings_lock:
+        previous = store.settings()
+        if store.get("provider_keys") is None:
+            store.put("provider_keys", sorted(provider_keys(previous)))
+        store.put("settings", cfg.model_dump())
+        if cfg.servers != previous.servers:
+            await mcp_client.close()
     return True
 
 
-@app.post("/api/secret")
-async def set_secret(d: dict):
-    cfg = store.settings()
-    server = d.get("server", False)
-    p = next(x for x in (cfg.servers if server else cfg.providers) if x.id == d["id"])
-    h = d.get("headers", {})
-    if not isinstance(h, dict) or not all(
-        isinstance(k, str) and isinstance(v, str) for k, v in h.items()
-    ):
-        raise ValueError("headers")
-    await asyncio.to_thread(secrets, p, {"key": d.get("key", ""), "headers": h})
-    if server:
-        await mcp_client.close()
-    keys = set(store.get("keys", []))
-    if d.get("key") or h:
-        keys.add(p.id)
-    else:
-        keys.discard(p.id)
-    store.put("keys", list(keys))
-    return True
-
-
-@app.post("/api/models")
-async def models(d: dict):
-    p = next((x for x in store.settings().providers if x.id == d["id"]), None)
+def destination(d, choices):
+    p = next((x for x in choices if x.id == d.get("id")), None)
     if p is None:
         raise ValueError(
             tr(
-                "Модель не найдена. Обновите список.",
-                "Model not found. Refresh the list.",
+                "Подключение не найдено. Обновите список.",
+                "Connection not found. Refresh the list.",
             )
         )
+    if "expected" in d:
+        current = (
+            {"address": p.address, "kind": p.kind, "args": p.args}
+            if isinstance(p, Server)
+            else {"address": p.url, "kind": p.kind}
+        )
+        if d["expected"] != current:
+            raise HTTPException(
+                409,
+                tr(
+                    "Адрес изменился. Обновите список.",
+                    "Connection changed. Refresh the list.",
+                ),
+            )
+    return p
+
+
+@api.post("/secret", max_body_size=64 * 1024)
+async def set_secret(d: dict):
+    server = d.get("server", False)
+    if not isinstance(server, bool):
+        raise ValueError("server")
+    async with settings_lock:
+        cfg = store.settings()
+        p = destination(d, cfg.servers if server else cfg.providers)
+        key, h = d.get("key", ""), d.get("headers", {})
+        validate_credentials(p, key, h)
+        if key or h:
+            if not isinstance(p, Server):
+                base(p)
+            elif not p.address.strip():
+                raise ValueError("MCP")
+            elif p.kind != "stdio":
+                validate_endpoint(p.address, mcp=True)
+        await asyncio.to_thread(secrets, p, {"key": key, "headers": h})
+        if server:
+            await mcp_client.close()
+        else:
+            keys = provider_keys(cfg)
+            if key or h:
+                keys.add(secret_id(p))
+            else:
+                keys.discard(secret_id(p))
+            store.put("provider_keys", sorted(keys))
+    return True
+
+
+@api.post("/models")
+async def models(d: dict):
+    p = destination(d, store.settings().providers)
     return await discover(p, d.get("load", False))
 
 
-@app.get("/api/mcp/{sid}/logs")
+@api.get("/mcp/{sid}/logs")
 async def mcp_logs(sid: str):
     c = mcp_client.clients.get(sid)
     return "".join(list(c.log)) if c else ""
 
 
-@app.post("/api/mcp")
+@api.post("/mcp")
 async def mcp(d: dict):
-    c = await mcp_client.connect(
-        next(s for s in store.settings().servers if s.id == d["id"])
-    )
+    c = await mcp_client.connect(destination(d, store.settings().servers))
     return c.info
 
 
-@app.post("/api/rules")
+@api.post("/rules")
 def rules(d: dict):
     path = runtime.RULES[d["scope"]]
     if (
@@ -239,7 +321,7 @@ def rules(d: dict):
     return True
 
 
-@app.post("/api/chat")
+@api.post("/chat")
 async def chat(req: RequestChat):
     if not req.question.strip():
         raise HTTPException(422)
@@ -257,17 +339,17 @@ async def chat(req: RequestChat):
     return StreamingResponse(deliver(), media_type="text/event-stream")
 
 
-@app.get("/api/tree/{cid}")
+@api.get("/tree/{cid}")
 def tree(cid: int):
     return store.tree(cid)
 
 
-@app.get("/api/extensions")
+@api.get("/extensions")
 def extensions():
     return {"skills": runtime.skills(), "plugins": runtime.plugins()}
 
 
-@app.post("/api/actions")
+@api.post("/actions")
 async def actions(d: dict):
     vote = None
     op = d["op"]
@@ -335,12 +417,14 @@ async def actions(d: dict):
     return True
 
 
-@app.post("/api/import")
+@api.post("/import", max_body_size=BULK_LIMIT)
 def import_chat(d: dict):
     return store.restore(d["rows"])
 
 
-@app.post("/api/file")
+@api.post(
+    "/file", max_body_size=BULK_LIMIT, form_limits={"max_files": 1, "max_fields": 0}
+)
 def upload(file: UploadFile, mode: str = "chat"):
     name = file.filename or "file"
     if mode == "dataset":
@@ -355,7 +439,7 @@ def upload(file: UploadFile, mode: str = "chat"):
     return documents.upload(name, file.file.read(16777217), mode == "kb")
 
 
-@app.get("/api/files/{fid}")
+@api.get("/files/{fid}")
 def attachment(fid: str):
     with store.connection() as db:
         row = db.execute("SELECT * FROM files WHERE id=?", (fid,)).fetchone()
@@ -364,7 +448,7 @@ def attachment(fid: str):
     return FileResponse(DATA / "attachments" / row["id"], media_type=row["mime"])
 
 
-@app.get("/api/download")
+@api.get("/download")
 def download(name: str):
     if name == "feedback":
         return StreamingResponse(
@@ -378,7 +462,7 @@ def download(name: str):
     return FileResponse(path, filename=path.name)
 
 
-@app.post("/api/web")
+@api.post("/web")
 def web(j: studio.Job):
     from backend.training.web import read_pages
 
@@ -389,14 +473,14 @@ def web(j: studio.Job):
     return {"pages": pages, "errors": errors}
 
 
-@app.post("/api/github")
+@api.post("/github")
 def github(d: dict):
     from backend.training.sources import github_tree
 
     return github_tree(d["query"], d["ref"])
 
 
-@app.post("/api/adapter")
+@api.post("/adapter")
 def adapter(d: dict):
     name = d["name"]
     if name:
@@ -405,39 +489,39 @@ def adapter(d: dict):
     return True
 
 
-@app.get("/api/studio/dataset")
+@api.get("/studio/dataset")
 def preview_dataset(name: str, offset: int = 0):
     return library.preview(name, offset)
 
 
-@app.post("/api/studio/dataset")
+@api.post("/studio/dataset", max_body_size=BULK_LIMIT)
 def save_dataset(data: library.Edition):
     return library.save(data)
 
 
-@app.post("/api/studio/revise")
+@api.post("/studio/revise")
 def revise_dataset(data: library.Revision):
     return library.revise(data)
 
 
-@app.post("/api/studio/profile")
+@api.post("/studio/profile")
 def set_profile(data: library.Profile):
     return library.configure(data)
 
 
-@app.post("/api/job")
+@api.post("/job")
 async def job(j: studio.Job):
     studio.start(j)
     return True
 
 
-@app.post("/api/job/{action}")
+@api.post("/job/{action}")
 async def control(action: str):
     studio.control(action)
     return True
 
 
-@app.get("/api/job")
+@api.get("/job")
 async def progress():
     async def updates():
         before = ""
@@ -451,6 +535,7 @@ async def progress():
     return StreamingResponse(updates(), media_type="text/event-stream")
 
 
+app.include_router(api)
 app.mount(
     "/", StaticFiles(directory=ROOT / "frontend/dist", html=True, check_dir=False)
 )

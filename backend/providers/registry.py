@@ -3,43 +3,108 @@
 import asyncio
 import hashlib
 import json
+import re
 from urllib.parse import quote, urlsplit
 
 import httpx
 
-from backend.config import MODEL, Provider, tr
+from backend.config import MODEL, Provider, Server, tr
 
 from . import mini
 
 
-def secret_id(p):
-    return hashlib.sha256(
-        f"{type(p).__name__}:{p.id}@{getattr(p, 'url', getattr(p, 'address', ''))}".encode()
-    ).hexdigest()
+def secret_id(p: Provider | Server):
+    address = p.address if isinstance(p, Server) else p.url
+    # Сохраняем имена HTTP-записей. У stdio один интерпретатор может запускать
+    # разные программы, поэтому старым записям без привязки к аргументам не доверяем.
+    if isinstance(p, Server) and p.kind == "stdio":
+        identity = "stdio:" + json.dumps([p.id, address, p.args])
+    else:
+        identity = f"{type(p).__name__}:{p.id}@{address}"
+    return hashlib.sha256(identity.encode()).hexdigest()
+
+
+def validate_credentials(p, key, headers):
+    if not isinstance(key, str) or (key and isinstance(p, Server)):
+        raise ValueError("API key")
+    if not isinstance(headers, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in headers.items()
+    ):
+        raise ValueError("headers")
+    if p.kind == "stdio":
+        if any(not k or "=" in k or "\0" in k + v for k, v in headers.items()):
+            raise ValueError("MCP env")
+        return
+    names = {k.lower() for k in headers}
+    reserved = {"host", "content-length", "transfer-encoding", "connection", "upgrade"}
+    if (
+        len(names) != len(headers)
+        or names & reserved
+        or any(
+            k.startswith("proxy-") or not re.fullmatch(r"[a-z0-9!#$%&'*+.^_~|-]+", k)
+            for k in names
+        )
+        or any(
+            not re.fullmatch(r"[ -~]*", v) or v != v.strip()
+            for v in [key, *headers.values()]
+        )
+    ):
+        raise ValueError(
+            tr("Проверьте ключ и HTTP-заголовки.", "Check key and HTTP headers.")
+        )
 
 
 def secrets(p, value=None):
     import keyring
+    from keyring.errors import KeyringError
 
     name = secret_id(p)
-    if value is not None:
-        keyring.set_password("DUSHESS", name, json.dumps(value))
-    return json.loads(keyring.get_password("DUSHESS", name) or "{}")
+    try:
+        if value is not None:
+            keyring.set_password("DUSHESS", name, json.dumps(value))
+            return value
+        cfg = json.loads(keyring.get_password("DUSHESS", name) or "{}")
+    except KeyringError, OSError, ValueError, RuntimeError:
+        raise ValueError(
+            tr("Ошибка хранилища секретов ОС.", "OS credential store error.")
+        ) from None
+    if not isinstance(cfg, dict):
+        raise ValueError("keyring")
+    validate_credentials(p, cfg.get("key", ""), cfg.get("headers", {}))
+    return cfg
+
+
+def validate_endpoint(url: str, *, mcp=False):
+    try:
+        u = urlsplit(url)
+        port = u.port
+        target = httpx.URL(url)
+    except httpx.InvalidURL, ValueError:
+        raise ValueError("URL") from None
+    if (
+        not u.hostname
+        or u.username is not None
+        or u.password is not None
+        or port == 0
+        or (not mcp and "?" in url)
+        or "#" in url
+        or "\\" in url
+        or re.search(r"[\x00-\x20\x7f]", url)
+        or u.scheme not in ("http", "https")
+        or target.scheme != u.scheme
+        or not target.host
+    ):
+        raise ValueError("URL")
+    local = {"localhost", "127.0.0.1", "::1"}
+    if u.scheme == "http" and (u.hostname not in local or target.host not in local):
+        raise ValueError(
+            tr("Для удалённого адреса нужен HTTPS.", "Remote URLs require HTTPS.")
+        )
 
 
 def base(p):
     url = p.url.rstrip("/")
-    u = urlsplit(url)
-    if (
-        not u.hostname
-        or u.username
-        or u.query
-        or u.fragment
-        or u.scheme not in ("http", "https")
-    ):
-        raise ValueError("URL")
-    if u.scheme == "http" and u.hostname not in ("localhost", "127.0.0.1", "::1"):
-        raise ValueError("HTTPS")
+    validate_endpoint(url)
     return url
 
 

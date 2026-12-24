@@ -1,18 +1,43 @@
 """Соединение принадлежит одной задаче, в том числе при отмене."""
 
 import asyncio
-import codecs
 import os
 import threading
 from collections import deque
 from contextlib import AsyncExitStack
 
+import httpx
 from mcp.client.sse import sse_client
 from mcp.client.stdio import stdio_client
-from mcp.client.streamable_http import streamablehttp_client
+from mcp.client.streamable_http import streamable_http_client
 
-from backend.providers.registry import secrets
+from backend.providers.registry import secrets, validate_endpoint
 from mcp import ClientSession, StdioServerParameters
+
+
+def masked_lines(stream, env):
+    # Маскируем целую строку до помещения в очередь. Секрет может пересечь
+    # границу чтений из канала. Слишком длинную строку пропускаем целиком.
+    values = {v for item in env.values() for v in item.splitlines() if v}
+    masks = sorted(values, key=len, reverse=True)
+    while line := stream.readline(4097):
+        if len(line) > 4096:
+            while line and not line.endswith("\n"):
+                line = stream.readline(4097)
+            yield "[…]\n"
+            continue
+        for value in masks:
+            line = line.replace(value, "***")
+        yield line
+
+
+def http_client(headers=None, timeout=None, auth=None):
+    return httpx.AsyncClient(
+        headers=headers,
+        timeout=timeout or httpx.Timeout(30, read=300),
+        auth=auth,
+        trust_env=False,
+    )
 
 
 class Client:
@@ -29,33 +54,31 @@ class Client:
     async def run(self):
         s = self.s
         try:
-            cfg = secrets(s)
+            cfg = await asyncio.to_thread(secrets, s)
+            headers = cfg.get("headers", {})
             async with AsyncExitStack() as stack:
                 if s.kind == "stdio":
                     rd, wr = os.pipe()
                     err = stack.enter_context(os.fdopen(wr, "w", encoding="utf-8"))
 
                     def read_log():
-                        decode = codecs.getincrementaldecoder("utf8")("replace")
-                        with os.fdopen(rd, "rb", buffering=0) as f:
-                            while block := f.read(1024):
-                                text = decode.decode(block)
-                                for v in cfg.get("headers", {}).values():
-                                    if v:
-                                        text = text.replace(v, "***")
-                                self.log.append(text)
+                        with os.fdopen(rd, encoding="utf-8", errors="replace") as f:
+                            self.log.extend(masked_lines(f, headers))
 
                     threading.Thread(target=read_log, daemon=True).start()
                     transport = stdio_client(
                         StdioServerParameters(
-                            command=s.address, args=s.args, env=cfg.get("headers", {})
+                            command=s.address, args=s.args, env=headers
                         ),
                         errlog=err,
                     )
+                elif s.kind == "sse":
+                    transport = sse_client(
+                        s.address, headers=headers, httpx_client_factory=http_client
+                    )
                 else:
-                    transport = (
-                        sse_client if s.kind == "sse" else streamablehttp_client
-                    )(s.address, headers=cfg.get("headers", {}))
+                    http = await stack.enter_async_context(http_client(headers))
+                    transport = streamable_http_client(s.address, http_client=http)
                 reader, writer, *_ = await stack.enter_async_context(transport)
                 api = await stack.enter_async_context(ClientSession(reader, writer))
                 self.session = api
@@ -87,23 +110,36 @@ clients = {}
 async def connect(s):
     if not s.enabled:
         raise ValueError("MCP disabled")
+    if s.kind != "stdio":
+        validate_endpoint(s.address, mcp=True)
     c = clients.get(s.id)
     if not c or c.task.done() or c.s != s:
         if c:
             c.stop.set()
         c = clients[s.id] = Client(s)
-    await asyncio.wait_for(c.ready.wait(), 30)
-    if not c.session:
+    try:
+        await asyncio.wait_for(c.ready.wait(), 30)
+    except TimeoutError:
+        if clients.get(s.id) is c:
+            del clients[s.id]
+        c.stop.set()
+        c.task.cancel()
+        await asyncio.gather(c.task, return_exceptions=True)
+        raise ValueError("MCP timeout") from None
+    if not c.session or c.stop.is_set() or clients.get(s.id) is not c:
         raise ValueError(c.error or "MCP offline")
     return c
 
 
 async def close():
-    for c in clients.values():
+    closing = list(clients.values())
+    clients.clear()
+    for c in closing:
         c.stop.set()
-    if clients:
-        tasks = [c.task for c in clients.values()]
+    if closing:
+        tasks = [c.task for c in closing]
         _, pending = await asyncio.wait(tasks, timeout=4)
         for t in pending:
             t.cancel()
-    clients.clear()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)

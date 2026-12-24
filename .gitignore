@@ -26,3 +26,13 @@ build/
 mcp/*.local.json
 extensions/python_tools/*
 !extensions/python_tools/example.py
+
+# Local credentials, private keys and database copies
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.db
+*.db-*
+*.bak

@@ -31,6 +31,24 @@ export interface Server {
   args: string[];
   allowed: string[];
 }
+
+// Сервер сверяет адресата с сохранёнными настройками, которые могли
+// измениться в другой вкладке после открытия этой формы.
+export function endpoint(p: Provider | Server) {
+  return "address" in p
+    ? { address: p.address, kind: p.kind, args: p.args }
+    : { address: p.url, kind: p.kind };
+}
+
+export function localServer(p: Provider) {
+  return (
+    ["ollama", "lmstudio", "llama", "localai"].includes(p.kind) &&
+    /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/[^\s\\?#]*)?$/i.test(
+      p.url,
+    )
+  );
+}
+
 export interface Settings {
   providers: Provider[];
   agents: Agent[];
@@ -125,6 +143,11 @@ export async function request(
   const form = data instanceof FormData;
   const resp = await fetch("/api/" + url, {
     method: data === undefined ? "GET" : "POST",
+    mode: "same-origin",
+    redirect: "error",
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+    cache: "no-store",
     headers: {
       "X-Dushess": "1",
       "X-Lang": document.documentElement.lang,
@@ -193,7 +216,17 @@ export const asMD = (rows: Row[]) =>
     .map((r) => "## User\n\n" + r.question + "\n\n## DUSHESS\n\n" + r.answer)
     .join("\n\n");
 export function importRows(s: string) {
-  if (s.trimStart().startsWith("[")) return JSON.parse(s);
+  if (s.trimStart().startsWith("[")) {
+    try {
+      return JSON.parse(s);
+    } catch {
+      throw Error(
+        document.documentElement.lang === "ru"
+          ? "Проверьте формат JSON в файле чата."
+          : "Check the JSON format in the chat file.",
+      );
+    }
+  }
   return s
     .split(/^## User\r?\n/gm)
     .slice(1)
